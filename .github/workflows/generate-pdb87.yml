@@ -12,12 +12,12 @@ jobs:
       matrix:
         group: [0, 1]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
       - name: Install compression tools
@@ -34,7 +34,7 @@ jobs:
           javac Solver/src/*.java
           java -Xmx1g -cp Solver/src PdbArchive db/87/*.ranked.*.bin
           du -ch db/87/*.pdbmeta db/87/*.pdb.*
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pdb87-compressed-group-${{ matrix.group }}
           path: |
