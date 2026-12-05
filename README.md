@@ -34,20 +34,49 @@ Select solver 4 for 663 or 5 for 87. The SolutionMaker defaults to 663; pass
 The loader searches parent directories for the corresponding db directory.
 Set `-Dpdb663.dir=/path/to/db/663` or `-Dpdb87.dir=/path/to/db/87` to override.
 
-## 663 CSV migration
+## Maximum lossless disk compression
+
+The table above lists uncompressed runtime array sizes, not archive sizes.
+Each ranked binary or 64 MiB chunk is compressed independently. The compressor
+compares absolute distances and, when valid, the exact Manhattan residual
+`(distance - MD) / 2`, using byte, minimum-width packed and bit-plane layouts.
+It tests Gzip level 9, BZip2 level 9, XZ level 9 extreme, and Zstandard level 19
+with a long window when available, then retains the smallest tested file
+(including metadata). The original distances are checked byte-for-byte by
+Python and Java before replacement. No heuristic strength is sacrificed.
+The exact compressed size depends on the actual patterns.
+
+```sh
+python -m pip install numpy
+python tools/compress_pdb.py db/663/*.ranked.bin
+javac Solver/src/*.java
+java -cp Solver/src PdbArchive db/663/*.ranked.bin
+```
+
+The `*.pdbmeta` and matching `*.pdb.gz|bz2|xz|zst` files constitute the archive;
+keep both. The Java solvers automatically detect them and reconstruct the
+original byte arrays in memory once, validating SHA-256. Gzip is supported by
+Java itself; XZ/BZip2 use the corresponding command-line tool or Python 3;
+Zstandard requires `zstd` on PATH. Dense 663 mode can also expand ranked archives
+without the original CSV. Compression optimizes disk/download size rather
+than runtime RAM. Existing raw binaries remain supported.
+
+The 663 compression workflow replaces raw files on main only after round-trip
+verification. The 87 generation workflow publishes compressed chunks, not raw
+binaries. The compressed format is chosen empirically, not claimed to be the
+theoretical minimum.
+
+## 663 CSV migration (historical)
 
 ```sh
 java -cp Solver/src PDB663
 ```
 
 This converts the original CSVs into ranked binaries if the files are absent,
-rejecting incomplete or duplicate data. The GitHub Actions workflow
-**Materialize ranked 663 database** converts, commits the three binaries,
-and removes the CSVs from the current main tree. Old CSVs remain recoverable
+rejecting incomplete or duplicate data. The original migration converted and committed the three binaries, and removed the CSVs from the current main tree. Old CSVs remain recoverable
 from Git history. The binary loader then needs no CSV files.
 If original CSVs are available, `java -cp Solver/src PDB663 --verify`
-compares all entries. To regenerate dense mode after CSV removal, restore
-the old CSVs from history and run `java -Dpdb663.mode=dense -cp Solver/src PDB663`.
+compares all entries. Dense mode can now load the ranked archive and expand it automatically.
 
 ## Generate fresh exact PDBs (C++17)
 
@@ -68,14 +97,14 @@ An optional group index (0-based) builds only that group.
 The 8-tile group alone has 518,918,400 entries. Generation requires significantly
 more RAM and CPU time than solving (visited masks, distances, and BFS frontiers);
 the full 87 generation and its performance have not been benchmarked here.
-The manually triggered **Generate 8-7 pattern database** workflow builds the
-groups independently and uploads artifacts. Extract both artifacts into
+The manually triggered **Generate and compress 8-7 pattern database** workflow builds the
+groups independently, compresses them and uploads the archives. Extract both artifacts into
 `db/87` before solving. The large generated 87 binaries are not committed by default.
 
 ## 663 tests
 
 ```sh
-javac -d out Solver/src/PatternDatabase.java Solver/src/PDB663.java tests/PDB663Test.java
+javac -d out Solver/src/PatternDatabase.java Solver/src/PdbArchive.java Solver/src/PDB663.java tests/PDB663Test.java
 java -cp out PDB663Test
 java -Dpdb663.mode=dense -cp out PDB663Test
 ```

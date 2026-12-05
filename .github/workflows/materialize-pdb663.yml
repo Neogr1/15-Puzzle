@@ -1,4 +1,4 @@
-name: Materialize ranked 663 database
+name: Compress ranked 663 database
 on:
   push:
     branches: [main]
@@ -8,35 +8,45 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: pdb663-migration-${{ github.ref }}
+  group: pdb663-compression
   cancel-in-progress: false
 jobs:
-  migrate:
+  compress:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Convert existing CSV distances to compact binary
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install compression tools
         run: |
+          python -m pip install numpy
+          sudo apt-get update && sudo apt-get install -y zstd xz-utils bzip2
+      - name: Compress and verify all existing ranked files
+        run: |
+          shopt -s nullglob
+          files=(db/663/*.ranked.bin)
+          if [ "${#files[@]}" -eq 0 ]; then echo "Already compressed"; exit 0; fi
+          if [ "${#files[@]}" -ne 3 ]; then echo "Incomplete raw database"; exit 1; fi
+          python tools/compress_pdb.py "${files[@]}"
           javac Solver/src/*.java
-          java -Xmx512m -cp Solver/src PDB663
-          python3 - <<'PY'
-          from pathlib import Path
-          expected = {'0_1_2_3_4_5':5765760,'8_9_10_12_13_14':5765760,'6_7_11':3360}
-          for name, size in expected.items():
-              path=Path('db/663')/(name+'.ranked.bin')
-              assert path.stat().st_size == size, path
-          PY
-      - name: Replace CSVs with ranked binaries
+          javac SolutionMaker/src/*.java
+          java -Xmx512m -cp Solver/src PdbArchive "${files[@]}"
+          du -ch db/663/*.pdbmeta db/663/*.pdb.*
+      - name: Replace raw binaries with the smallest lossless archives
         run: |
+          shopt -s nullglob
+          files=(db/663/*.ranked.bin)
+          if [ "${#files[@]}" -eq 0 ]; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f db/663/*.ranked.bin
-          git rm --ignore-unmatch db/663/0_1_2_3_4_5.csv db/663/8_9_10_12_13_14.csv db/663/6_7_11.csv
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Replace 663 CSVs with 11.53 MB ranked binary PDB"
+          git add db/663/*.pdbmeta db/663/*.pdb.*
+          git rm "${files[@]}"
+          git commit -m "Compress 663 PDB with optimal tested lossless codecs"
           git push origin HEAD:main

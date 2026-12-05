@@ -95,11 +95,18 @@ public final class PDB663 implements PatternDatabase {
                 int k = GROUPS[g].length;
                 Path csv = dir.resolve(NAMES[g] + ".csv");
                 Path bin = dir.resolve(NAMES[g] + (ranked ? ".ranked.bin" : ".dense.bin"));
-                if (Files.exists(bin)) {
+                if (ranked && PdbArchive.exists(bin)) {
+                    data[g] = PdbArchive.read(bin, GROUPS[g], 0, entries(k, true));
+                } else if (Files.exists(bin)) {
                     data[g] = Files.readAllBytes(bin);
                     if (data[g].length != entries(k, ranked)) {
                         throw new IOException("Incorrect binary length: " + bin + "; remove it and reconvert");
                     }
+                } else if (!ranked && (PdbArchive.exists(dir.resolve(NAMES[g] + ".ranked.bin")) || Files.exists(dir.resolve(NAMES[g] + ".ranked.bin")))) {
+                    byte[] compact = PdbArchive.read(dir.resolve(NAMES[g] + ".ranked.bin"), GROUPS[g], 0, entries(k, true));
+                    data[g] = new byte[entries(k, false)];
+                    Arrays.fill(data[g], (byte) 255);
+                    expandDense(data[g], compact, k, 0, 0, 0, new int[1]);
                 } else {
                     data[g] = convert(csv, k, ranked);
                     writeAtomic(bin, data[g]);
@@ -113,6 +120,14 @@ public final class PDB663 implements PatternDatabase {
         int lookup(int group, int packed) {
             int index = ranked ? rank(packed, GROUPS[group].length) : packed;
             return Byte.toUnsignedInt(data[group][index]);
+        }
+    }
+
+    private static void expandDense(byte[] dense, byte[] compact, int k, int depth, int used, int packed, int[] index) {
+        if (depth == k) { dense[packed] = compact[index[0]++]; return; }
+        for (int p = 0; p < 16; p++) {
+            if ((used & (1 << p)) == 0)
+                expandDense(dense, compact, k, depth+1, used | (1 << p), (packed << 4) | p, index);
         }
     }
 

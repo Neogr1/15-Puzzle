@@ -1,4 +1,4 @@
-name: Generate 8-7 pattern database
+name: Generate and compress 8-7 pattern database
 on:
   workflow_dispatch:
 permissions:
@@ -13,13 +13,32 @@ jobs:
         group: [0, 1]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install compression tools
+        run: |
+          python -m pip install numpy
+          sudo apt-get update && sudo apt-get install -y zstd xz-utils bzip2
       - name: Build generator
         run: g++ -O3 -std=c++17 tools/generate_pdb.cpp -o /tmp/generate_pdb
       - name: Generate exact additive group
         run: /tmp/generate_pdb 87 db/87 ${{ matrix.group }}
+      - name: Compress and verify chunks
+        run: |
+          python tools/compress_pdb.py db/87/*.ranked.*.bin
+          javac Solver/src/*.java
+          java -Xmx1g -cp Solver/src PdbArchive db/87/*.ranked.*.bin
+          du -ch db/87/*.pdbmeta db/87/*.pdb.*
       - uses: actions/upload-artifact@v4
         with:
-          name: pdb87-group-${{ matrix.group }}
-          path: db/87/*.bin
-          compression-level: 1
+          name: pdb87-compressed-group-${{ matrix.group }}
+          path: |
+            db/87/*.pdbmeta
+            db/87/*.pdb.*
+          compression-level: 0
           if-no-files-found: error

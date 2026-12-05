@@ -67,7 +67,7 @@ public final class PDB87 implements PatternDatabase {
                 result[g] = new byte[(n + CHUNK_SIZE - 1) / CHUNK_SIZE][];
                 for (int part = 0; part < result[g].length; part++) {
                     Path path = dir.resolve(String.format(java.util.Locale.ROOT, "%s.ranked.%03d.bin", NAMES[g], part));
-                    byte[] data = Files.readAllBytes(path);
+                    byte[] data = PdbArchive.read(path, GROUPS[g], part * CHUNK_SIZE, Math.min(CHUNK_SIZE, n - part * CHUNK_SIZE));
                     if (data.length != Math.min(CHUNK_SIZE, n - part * CHUNK_SIZE)) {
                         throw new IOException("Incorrect PDB chunk length: " + path);
                     }
