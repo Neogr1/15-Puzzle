@@ -1,87 +1,217 @@
-import java.io.*;
-import java.util.*;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 
-public class PDB663 {
-    static final int[] BASE663 = {0, 0, 0, 0,
-                                  0, 0, 2, 2,
-                                  1, 1, 1, 2,
-                                  1, 1, 1, 3};
-    static final int[] POWER663 = {5, 4, 3, 2, 1, 0, 2, 1, 5, 4, 3, 0, 2, 1, 0, 0};
+/** Additive 6-6-3 PDB. Tile IDs 0..14; blank is 15. */
+public final class PDB663 {
+    private static final int[][] GROUPS = {
+        {0, 1, 2, 3, 4, 5}, {8, 9, 10, 12, 13, 14}, {6, 7, 11}
+    };
+    private static final String[] NAMES = {
+        "0_1_2_3_4_5", "8_9_10_12_13_14", "6_7_11"
+    };
+    private static final int[] GROUP = new int[16];
+    private static final int[] SHIFT = new int[16];
+    static {
+        for (int g = 0; g < GROUPS.length; g++) {
+            for (int i = 0; i < GROUPS[g].length; i++) {
+                int tile = GROUPS[g][i];
+                GROUP[tile] = g;
+                SHIFT[tile] = 4 * (GROUPS[g].length - 1 - i);
+            }
+        }
+        GROUP[15] = -1;
+    }
 
-    int[][][] data663 = new int[3][][];      // file data
-    int[][][] id663 = new int[3][][];        // id - dis
-    int[][] pdbDis663 = new int[3][16777216]; // dis (index is id)
+    private final Tables tables;
+    private final int[] ids = new int[3];
+    private final int[] distances = new int[3];
+    private int total;
 
-    public PDB663() {
+    // Immutable table data shared by all solver instances in this process.
+    private static final class Shared {
+        static final Tables TABLES = loadDefault();
+    }
+
+    public PDB663() { this(Shared.TABLES); }
+
+    private PDB663(Tables tables) { this.tables = tables; }
+
+    private static Tables loadDefault() {
         try {
-            data663[0] = loadData("../../db/663/0_1_2_3_4_5.csv");
-            data663[1] = loadData("../../db/663/8_9_10_12_13_14.csv");
-            data663[2] = loadData("../../db/663/6_7_11.csv");
+            return new Tables(findDirectory(), rankedMode());
         } catch (IOException e) {
-            e.printStackTrace();
-            return;
+            throw new UncheckedIOException("Cannot load 663 pattern database", e);
         }
-
-        id663[0] = getIdAndDis(data663[0], 6);
-        id663[1] = getIdAndDis(data663[1], 6);
-        id663[2] = getIdAndDis(data663[2], 3);
-
-        for (int i = 0; i < id663[0].length; i++) pdbDis663[0][id663[0][i][0]] = id663[0][i][1];
-        for (int i = 0; i < id663[1].length; i++) pdbDis663[1][id663[1][i][0]] = id663[1][i][1];
-        for (int i = 0; i < id663[2].length; i++) pdbDis663[2][id663[2][i][0]] = id663[2][i][1];
-    }
-    
-    private int[][] loadData(String fileName) throws IOException {
-        List<int[]> data = new ArrayList<>();
-        BufferedReader br = new BufferedReader(new FileReader(fileName));
-        String line = br.readLine(); // skip first line
-
-        while ((line = br.readLine()) != null) {
-            String[] tokens = line.split(",");
-            int[] row = new int[tokens.length];
-            for (int i = 0; i < tokens.length; i++) {
-                row[i] = Integer.parseInt(tokens[i]);
-            }
-            data.add(row);
-        }
-        br.close();
-
-        return data.toArray(new int[0][]);
     }
 
-    private int[][] getIdAndDis(int[][] data, int size) {
-        int[][] result = new int[data.length][2];
+    private static boolean rankedMode() {
+        String mode = System.getProperty("pdb663.mode", "ranked");
+        if ("ranked".equals(mode)) return true;
+        if ("dense".equals(mode)) return false;
+        throw new IllegalArgumentException("pdb663.mode must be ranked or dense");
+    }
 
-        for (int i = 0; i < data.length; i++) {
-            int id = 0;
-            for (int j = 0; j < size; j++) {
-                id = (id << 4) + data[i][j];
-            }
-            result[i][0] = id;
-            result[i][1] = data[i][size];
+    private static Path findDirectory() throws IOException {
+        String override = System.getProperty("pdb663.dir");
+        if (override != null) return Paths.get(override);
+        for (Path p = Paths.get("").toAbsolutePath(); p != null; p = p.getParent()) {
+            Path dir = p.resolve("db/663");
+            if (Files.isDirectory(dir)) return dir;
+        }
+        throw new IOException("db/663 not found; set -Dpdb663.dir=<directory>");
+    }
+
+    static int entries(int k, boolean ranked) {
+        if (!ranked) return 1 << (4 * k);
+        int n = 1;
+        for (int i = 0; i < k; i++) n *= 16 - i;
+        return n;
+    }
+
+    /** Lexicographic rank of a partial permutation of distinct positions. */
+    static int rank(int packed, int k) {
+        int used = 0, result = 0;
+        for (int i = 0; i < k; i++) {
+            int p = (packed >>> (4 * (k - 1 - i))) & 15;
+            result = result * (16 - i) + p - Integer.bitCount(used & ((1 << p) - 1));
+            used |= 1 << p;
         }
         return result;
     }
 
+    private static final class Tables {
+        final byte[][] data = new byte[3][];
+        final boolean ranked;
 
-    
-    int[] id;
+        Tables(Path dir, boolean ranked) throws IOException {
+            this.ranked = ranked;
+            for (int g = 0; g < 3; g++) {
+                int k = GROUPS[g].length;
+                Path csv = dir.resolve(NAMES[g] + ".csv");
+                Path bin = dir.resolve(NAMES[g] + (ranked ? ".ranked.bin" : ".dense.bin"));
+                if (Files.exists(bin)) {
+                    data[g] = Files.readAllBytes(bin);
+                    if (data[g].length != entries(k, ranked)) {
+                        throw new IOException("Incorrect binary length: " + bin + "; remove it and reconvert");
+                    }
+                } else {
+                    data[g] = convert(csv, k, ranked);
+                    writeAtomic(bin, data[g]);
+                }
+                int goal = 0;
+                for (int tile : GROUPS[g]) goal = (goal << 4) | tile;
+                if (lookup(g, goal) != 0) throw new IOException("Nonzero goal distance: " + bin);
+            }
+        }
+
+        int lookup(int group, int packed) {
+            int index = ranked ? rank(packed, GROUPS[group].length) : packed;
+            return Byte.toUnsignedInt(data[group][index]);
+        }
+    }
+
+    /** Convert every CSV record without changing its distance; require full coverage. */
+    static byte[] convert(Path csv, int k, boolean ranked) throws IOException {
+        byte[] data = new byte[entries(k, ranked)];
+        // Distances are <= 80 for valid 15-puzzle abstractions; 255 marks missing entries.
+        Arrays.fill(data, (byte) 0xFF);
+        int count = 0;
+        try (BufferedReader reader = Files.newBufferedReader(csv)) {
+            String header = reader.readLine();
+            if (header == null || header.split(",", -1).length != k + 1) {
+                throw new IOException("Invalid CSV header: " + csv);
+            }
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] fields = line.split(",", -1);
+                if (fields.length != k + 1) throw new IOException("Invalid CSV row " + (count + 2));
+                int packed = 0, used = 0;
+                try {
+                    for (int i = 0; i < k; i++) {
+                        int p = Integer.parseInt(fields[i].trim());
+                        if (p < 0 || p >= 16 || (used & (1 << p)) != 0) {
+                            throw new IOException("Invalid tile positions at row " + (count + 2));
+                        }
+                        used |= 1 << p;
+                        packed = (packed << 4) | p;
+                    }
+                    int distance = Integer.parseInt(fields[k].trim());
+                    if (distance < 0 || distance > 80) throw new IOException("Invalid distance at row " + (count + 2));
+                    int index = ranked ? rank(packed, k) : packed;
+                    if (data[index] != (byte) 0xFF) throw new IOException("Duplicate pattern at row " + (count + 2));
+                    data[index] = (byte) distance;
+                    count++;
+                } catch (NumberFormatException e) {
+                    throw new IOException("Invalid number at row " + (count + 2), e);
+                }
+            }
+        }
+        if (count != entries(k, true)) throw new IOException("Incomplete CSV: " + csv + " (" + count + " rows)");
+        return data;
+    }
+
+    private static void writeAtomic(Path bin, byte[] data) throws IOException {
+        Path tmp = Files.createTempFile(bin.toAbsolutePath().getParent(), "pdb663-", ".tmp");
+        try {
+            Files.write(tmp, data);
+            Files.move(tmp, bin.toAbsolutePath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(tmp, bin.toAbsolutePath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
 
     public void initPDB_ID(int[] scram) {
-        int tile;
-        id = new int[4]; // 3 is enough. Here 4 is to handle error
-
-        for (int i = 0; i < 16; i++) {
-            tile = scram[i];
-            id[BASE663[tile]] += (i << (4 * POWER663[tile]));
+        Arrays.fill(ids, 0);
+        int used = 0;
+        if (scram.length != 16) throw new IllegalArgumentException("Expected 16 tiles");
+        for (int p = 0; p < 16; p++) {
+            int tile = scram[p];
+            if (tile < 0 || tile > 15 || (used & (1 << tile)) != 0) {
+                throw new IllegalArgumentException("Expected a permutation of 0..15");
+            }
+            used |= 1 << tile;
+            if (tile != 15) ids[GROUP[tile]] |= p << SHIFT[tile];
+        }
+        total = 0;
+        for (int g = 0; g < 3; g++) {
+            distances[g] = tables.lookup(g, ids[g]);
+            total += distances[g];
         }
     }
 
     public void updatePDB_ID(int tile, int dir) {
-        id[BASE663[tile]] += (dir << (4 * POWER663[tile]));
+        int g = GROUP[tile];
+        if (g < 0) return;
+        ids[g] += dir << SHIFT[tile];
+        int next = tables.lookup(g, ids[g]);
+        total += next - distances[g];
+        distances[g] = next;
     }
 
-    public int getPDB_Distance() {
-        return pdbDis663[0][id[0]] + pdbDis663[1][id[1]] + pdbDis663[2][id[2]];
+    public int getPDB_Distance() { return total; }
+
+    /** Run with --verify to compare every binary entry against its original CSV. */
+    public static void main(String[] args) throws IOException {
+        boolean verify = args.length == 1 && "--verify".equals(args[0]);
+        if (args.length != 0 && !verify) throw new IllegalArgumentException("Usage: PDB663 [--verify]");
+        Path dir = findDirectory();
+        boolean ranked = rankedMode();
+        Tables tables = new Tables(dir, ranked);
+        long bytes = 0;
+        for (int g = 0; g < 3; g++) {
+            bytes += tables.data[g].length;
+            if (verify && !Arrays.equals(tables.data[g], convert(dir.resolve(NAMES[g] + ".csv"), GROUPS[g].length, ranked))) {
+                throw new IOException("CSV/binary mismatch: " + NAMES[g]);
+            }
+        }
+        System.out.println((verify ? "Verified " : "Loaded ") + bytes + " bytes (" + (ranked ? "ranked" : "dense") + ")");
     }
 }
