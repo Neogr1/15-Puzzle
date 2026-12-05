@@ -1,0 +1,25 @@
+name: Generate 8-7 pattern database
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build generator
+        run: g++ -O3 -std=c++17 tools/generate_pdb.cpp -o /tmp/generate_pdb
+      - name: Generate exact additive group
+        run: /tmp/generate_pdb 87 db/87 ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdb87-group-${{ matrix.group }}
+          path: db/87/*.bin
+          compression-level: 1
+          if-no-files-found: error

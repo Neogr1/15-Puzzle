@@ -8,7 +8,7 @@ public class Main extends Tools {
         System.out.println("Enter scramble:");
         String[] input = sc.nextLine().split(" ");
         System.out.println("Choose solver:");
-        System.out.print("(1) A*\n(2) IDA*\n(3) IDA* - 555 PDB\n(4) IDA* - 663 PDB\n>>> ");
+        System.out.print("(1) A*\n(2) IDA*\n(3) IDA* - 555 PDB\n(4) IDA* - 663 PDB\n(5) IDA* - 87 PDB\n>>> ");
         int solverChoice = sc.nextInt();
         sc.close();
 

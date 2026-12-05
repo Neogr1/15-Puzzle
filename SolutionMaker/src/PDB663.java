@@ -8,7 +8,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 
 /** Additive 6-6-3 PDB. Tile IDs 0..14; blank is 15. */
-public final class PDB663 {
+public final class PDB663 implements PatternDatabase {
     private static final int[][] GROUPS = {
         {0, 1, 2, 3, 4, 5}, {8, 9, 10, 12, 13, 14}, {6, 7, 11}
     };

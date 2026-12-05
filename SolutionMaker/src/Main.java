@@ -10,7 +10,7 @@ public class Main extends Tools {
     static List<Integer> shuffle = new ArrayList<>();
     static int[] scram = new int[N*N];
 
-    static PDB663 dis = new PDB663();
+    static PatternDatabase dis = "87".equals(System.getProperty("pdb.mode")) ? new PDB87() : new PDB663();
     public static void main(String[] args) {
 
         for (int i = 0; i < N*N; i++) {

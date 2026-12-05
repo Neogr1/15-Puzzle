@@ -1,6 +1,8 @@
 *.DS_store
 *.class
 /out/
-/db/663/*.ranked.bin
+/generate_pdb
 /db/663/*.dense.bin
 /db/663/pdb663-*.tmp
+/db/87/*.bin
+/db/87/*.tmp

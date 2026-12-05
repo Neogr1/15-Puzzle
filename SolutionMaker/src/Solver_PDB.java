@@ -1,5 +1,5 @@
 public class Solver_PDB extends Tools {
-    PDB663 dis;
+    PatternDatabase dis;
 
     int[] scram = new int[N*N];
     int emptyPosition;
@@ -12,7 +12,7 @@ public class Solver_PDB extends Tools {
     Boolean solved;
     int optimalDistance;
 
-    Solver_PDB(int[] scram, PDB663 dis) {
+    Solver_PDB(int[] scram, PatternDatabase dis) {
         this.dis = dis;
         this.dis.initPDB_ID(scram);
 
@@ -89,6 +89,8 @@ public class Solver_PDB extends Tools {
 
         if (dis.getPDB_Distance() == 0) {
             solved = true;
+            moves--;
+            dis.updatePDB_ID(scram[emptyPosition+1], 1);
             return;
         }
 
@@ -146,6 +148,8 @@ public class Solver_PDB extends Tools {
 
         if (dis.getPDB_Distance() == 0) {
             solved = true;
+            moves--;
+            dis.updatePDB_ID(scram[emptyPosition+N], N);
             return;
         }
 
